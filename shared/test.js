@@ -1,4 +1,4 @@
-import { newGame, act, legal } from './engine.js';
+import { newGame, act, legal, view, isFlor } from './engine.js';
 import { decide } from './bot.js';
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -17,8 +17,14 @@ const setStartingHands = (g, hands) => {
   g.special = null;
   g.specialUsed = [];
   g.pending = null;
+  g.turn = g.mano;
+  g.truco = 0;
+  g.trucoBy = null;
   g.tricks = [];
   g.table = [];
+  g.shown = [];
+  g.florDone = false;
+  g.envidoOpen = !g.orig.some(isFlor);
 };
 
 const family = newGame(2);
@@ -125,7 +131,7 @@ const fourPriority = (kind) => {
   const fourIndex = g.special.deck.findIndex((c) => c.r === 4);
   act(g, 1, { t: 'fourDraw', i: fourIndex }, 600000);
   act(g, 1, { t: 'specialClose' }, 605000);
-  assert(g.pending?.kind === kind, `O pedido ${kind.toUpperCase()} deveria voltar após Procurar o 4`);
+  assert(g.pending?.kind === kind, `O pedido ${kind.toUpperCase()} deveria voltar após Procurar o 4 (${JSON.stringify(g.pending)})`);
 };
 
 fourPriority('envido');
@@ -153,6 +159,20 @@ act(envidoAfterPlay, 1, { t: 'play', i: 0 });
 act(envidoAfterPlay, 0, { t: 'call', k: 'truco' });
 assert(!legal(envidoAfterPlay, 1).some((x) => x.t === 'resp' && x.k === 'envido'), 'ENVIDO não deveria estar disponível após a primeira rodada');
 
+const burned = newGame(2);
+setStartingHands(burned, [
+  [{ r: 6, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 1, s: 'copas' }],
+  [{ r: 4, s: 'espadas' }, { r: 5, s: 'paus' }, { r: 6, s: 'copas' }],
+]);
+assert(legal(burned, 0).some((x) => x.t === 'burn' && x.i === 0), 'Queimar carta deveria estar disponível na vez do jogador');
+assert(act(burned, 0, { t: 'burn', i: 0 }) === null, 'Queimar carta deveria ser uma jogada válida');
+assert(burned.table[0].faceDown && burned.table[0].card.faceDown, 'A carta queimada deveria ficar virada para baixo');
+assert(act(burned, 1, { t: 'play', i: 0 }) === null, 'O 4 deveria poder responder à carta queimada');
+assert(burned.tricks[0] === 1, 'O 4 deveria vencer uma carta queimada');
+assert(burned.shown[0].faceDown && burned.shown[1].card.r === 4, 'A rodada deveria guardar a carta queimada e o 4');
+const burnedViews = [0, 1].map((seat) => view(burned, seat).table);
+assert(burnedViews.every((table) => table[0].faceDown && table[0].card === undefined), 'A identidade da carta queimada não deveria ser enviada aos jogadores');
+
 for (const n of [2, 4]) for (let k = 0; k < 300; k++) {
   const g = newGame(n, 12); let steps = 0;
   while (g.winner === null) {
@@ -161,7 +181,8 @@ for (const n of [2, 4]) for (let k = 0; k < 300; k++) {
     const seats = [...Array(n).keys()].filter((s) => legal(g, s, now).length);
     if (!seats.length) throw new Error('travado');
     const s = seats[(Math.random() * seats.length) | 0];
-    const a = Math.random() < 0.5 ? decide(g, s) : (() => { const l = legal(g, s, now).filter(x => x.t !== 'fold'); return l[(Math.random() * l.length) | 0]; })();
+    const choices = legal(g, s, now).filter(x => x.t !== 'fold');
+    const a = Math.random() < 0.5 || choices.length === 0 ? decide(g, s) : choices[(Math.random() * choices.length) | 0];
     const e = act(g, s, a, now); if (e) throw new Error(e + JSON.stringify(a));
   }
 }

@@ -23,10 +23,12 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
   const { locale, t, randomT } = useI18n();
   const [help, setHelp] = useState(false);
   const [announcement, setAnnouncement] = useState(null);
+  const [burnMode, setBurnMode] = useState(false);
   const me = v.seat, mine = me % 2, rel = (s) => (s - me + v.n) % v.n;
   const pos = (s) => (v.n === 2 ? ['b', 't'][rel(s)] : ['b', 'l', 't', 'r'][rel(s)]);
-  const can = (i) => v.legal.some((x) => x.t === 'play' && x.i === i);
-  const buttons = v.legal.filter((x) => x.t !== 'play');
+  const can = (i) => v.legal.some((x) => x.t === (burnMode ? 'burn' : 'play') && x.i === i);
+  const canBurn = v.legal.some((x) => x.t === 'burn');
+  const buttons = v.legal.filter((x) => x.t !== 'play' && x.t !== 'burn');
   const p = v.pending;
   const turnText = useMemo(() => randomT('turn'), [locale, v.turn, me, randomT]);
   const winStatusText = useMemo(() => randomT('winStatus'), [locale, randomT]);
@@ -51,6 +53,9 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
     if (!next) return;
     setAnnouncement(next);
   }, [v.logLength, locale, randomT]);
+  useEffect(() => {
+    setBurnMode(false);
+  }, [v.turn, v.pending, v.special, v.logLength]);
   useEffect(() => {
     if (!announcement) return;
     const remaining = v.noticeUntil > Date.now() ? v.noticeUntil - Date.now() : 3000;
@@ -80,12 +85,13 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
           <div key={s} className={'seat ' + pos(s) + (v.turn === s ? ' turn' : '')}><div className="name">{names[s]}</div></div>
         ))}
         <div className="center">
-          {v.table.map(({ seat, card, angle, x, y }, i) => <div key={`${seat}-${i}`} className="played" style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: `translate(-50%, -50%) rotate(${angle}deg)`, zIndex: i + 1 }}><Card card={card} /></div>)}
+          {v.table.map(({ seat, card, faceDown, angle, x, y }, i) => <div key={`${seat}-${i}`} className="played" style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: `translate(-50%, -50%) rotate(${angle}deg)`, zIndex: i + 1 }}><Card card={card} back={faceDown} backSkin={look.cardSkin || 'stripes'} /></div>)}
         </div>
           </div>
-          <div className="row hand">{v.hand.map((c, i) => <Card key={i} card={c} onClick={can(i) && !announcement ? () => onAct({ t: 'play', i }) : undefined} />)}</div>
+          <div className="row hand">{v.hand.map((c, i) => <Card key={i} card={c} onClick={can(i) && !announcement ? () => { onAct({ t: burnMode ? 'burn' : 'play', i }); setBurnMode(false); } : undefined} />)}</div>
           <div className="status">{v.winner !== null ? (v.winner === mine ? winStatusText : loseStatusText) : status}</div>
           <div className="actions">
+            {canBurn && <button className={'btn sm ' + (burnMode ? 'alt' : 'ghost')} onClick={() => setBurnMode((current) => !current)} disabled={!!announcement}>{burnMode ? 'CANCELAR QUEIMA' : 'QUEIMAR CARTA'}</button>}
             {buttons.map((a) => {
               const label = LABEL[a.k] || LABEL[a.t];
               return <button key={a.t + a.k} className={'btn sm ' + (a.t === 'resp' && a.k === 'nao' || a.t === 'fold' ? 'alt' : '')} onClick={() => onAct(a)} disabled={!!announcement}>{label === 'no' || label === 'fold' ? t(label) : label}</button>;
@@ -123,6 +129,7 @@ function announcementFromLog(log, randomT) {
   if (latest.includes('abriu o baralho para procurar o 4')) return { title: 'PROCURAR O 4!', detail: `${latest.split(' ')[0]} está buscando um 4 no baralho.`, tone: 'warn' };
   if (latest.includes('tirou ') && latest.includes(' de ')) return { title: 'CARTA REVELADA!', detail: latest, tone: 'info' };
   if (latest.includes('foi ao baralho')) return { title: 'BARALHO!', detail: `${latest.replace(' foi ao baralho', '')} desistiu desta mão.`, tone: 'bad' };
+  if (latest.endsWith(' queimou uma carta')) return { title: 'CARTA QUEIMADA!', detail: `${latest.replace(' queimou uma carta', '')} jogou uma carta virada para baixo.`, tone: 'bad' };
   return null;
 }
 

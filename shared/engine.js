@@ -17,7 +17,8 @@ const shuffle = (cards) => {
   return cards;
 };
 
-export const power = ({ r, s }) =>
+export const power = ({ r, s, faceDown }) =>
+  faceDown ? 0 :
   r === 1 && s === 'espadas' ? 14 : r === 1 && s === 'paus' ? 13 :
   r === 7 && s === 'espadas' ? 12 : r === 7 && s === 'ouros' ? 11 :
   r === 3 ? 10 : r === 2 ? 9 : r === 1 ? 8 : r === 12 ? 7 : r === 11 ? 6 : r === 10 ? 5 : r === 7 ? 4 : r - 3;
@@ -156,10 +157,11 @@ function handWinner(g) {
   return null;
 }
 
-function play(g, seat, i) {
+function play(g, seat, i, faceDown = false) {
   const [card] = g.hands[seat].splice(i, 1);
-  g.table.push({ seat, card, angle: Math.random() * 30 - 15, x: Math.random() * 34 - 17, y: Math.random() * 26 - 13 });
-  g.log.push(`${nm(g, seat)} jogou ${card.r} de ${card.s}`);
+  const playedCard = faceDown ? { ...card, faceDown: true } : card;
+  g.table.push({ seat, card: playedCard, faceDown, angle: Math.random() * 30 - 15, x: Math.random() * 34 - 17, y: Math.random() * 26 - 13 });
+  g.log.push(faceDown ? `${nm(g, seat)} queimou uma carta` : `${nm(g, seat)} jogou ${card.r} de ${card.s}`);
   if (g.table.length < g.n) { g.turn = (seat + 1) % g.n; return; }
   const top = Math.max(...g.table.map((x) => power(x.card)));
   const best = g.table.filter((x) => power(x.card) === top);
@@ -249,7 +251,7 @@ export function legal(g, seat, now = Date.now()) {
     return L;
   }
   if (seat !== g.turn) return L;
-  g.hands[seat].forEach((_, i) => L.push({ t: 'play', i }));
+  g.hands[seat].forEach((_, i) => L.push({ t: 'play', i }, { t: 'burn', i }));
   L.push({ t: 'fold' });
   if (g.truco < 3 && g.trucoBy !== team(seat)) L.push({ t: 'call', k: TRUCO[g.truco] });
   if (g.tricks.length === 0) {
@@ -262,6 +264,7 @@ export function legal(g, seat, now = Date.now()) {
 export function act(g, seat, a, now = Date.now()) {
   if (!legal(g, seat, now).some((x) => x.t === a.t && x.k === a.k && x.i === a.i)) return 'Jogada inválida';
   if (a.t === 'play') play(g, seat, a.i);
+  else if (a.t === 'burn') play(g, seat, a.i, true);
   else if (a.t === 'family') startFamily(g, seat, now);
   else if (a.t === 'four') startFour(g, seat);
   else if (a.t === 'fourDraw') drawFour(g, seat, a.i, now);
@@ -274,10 +277,13 @@ export function act(g, seat, a, now = Date.now()) {
 }
 
 // Visão segura de um jogador (esconde as cartas dos outros).
+const publicPlay = ({ seat, card, faceDown, angle, x, y }) =>
+  faceDown ? { seat, faceDown: true, angle, x, y } : { seat, card, angle, x, y };
+
 export const view = (g, seat) => ({
   n: g.n, target: g.target, score: g.score, mano: g.mano, turn: g.turn, pending: g.pending,
   truco: g.truco, tricks: g.tricks, winner: g.winner, log: g.log.slice(-8), logLength: g.log.length, noticeUntil: g.noticeUntil, seat,
-  table: [...g.shown, ...g.table], hand: g.hands[seat], counts: g.hands.map((h) => h.length),
+  table: [...g.shown, ...g.table].map(publicPlay), hand: g.hands[seat], counts: g.hands.map((h) => h.length),
   special: g.special && {
     kind: g.special.kind,
     seat: g.special.seat,

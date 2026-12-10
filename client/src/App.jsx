@@ -200,6 +200,9 @@ function AppContent() {
   else {
     screen = (
       <div className="panel menu-panel" style={{ '--page-color': look.page }}>
+        <button className="home-logo" type="button" onClick={exit} aria-label="Voltar ao início">
+          <img src="/icons/favicon-truco-antigo.png" alt="" />
+        </button>
         <h1>TRUCO GAUDÉRIO</h1>
         <nav className="menu-actions">
           <button className="btn" onClick={() => setMode('local')}>{t('local')}</button>

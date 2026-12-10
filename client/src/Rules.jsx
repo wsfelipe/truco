@@ -35,6 +35,8 @@ export function RulesContent() {
       <p>Somente no início da mão, quem tiver 3 cartas entre 10, 11 e 12 pode optar por usar FAMÍLIA REAL. Ela tem prioridade sobre ENVIDO, TRUCO e FLOR: o pedido pendente volta depois que as 3 cartas atuais forem mostradas por 5 segundos e trocadas por cartas ainda não usadas do baralho. A pontuação não muda.</p>
       <h3>Procurar o 4</h3>
       <p>Somente no início da mão, quem tiver exatamente 2 cartas de valor 4 pode optar por procurar a terceira. Essa opção também tem prioridade sobre ENVIDO, TRUCO e FLOR. O baralho completo aparece aberto; se houver um 4 na mão de um adversário, ele é embaralhado junto. O jogador tem 3 tentativas: ao tirar uma carta, ela fica revelada por 5 segundos. Se for 4, a carta substitui a outra carta da mão e o jogador ganha 3 pontos; após 3 erros, o adversário ganha 1 ponto.</p>
+      <h3>Queimar carta</h3>
+      <p>Na tua vez, toque em “Queimar carta” e depois escolha uma carta. Ela é jogada virada para baixo e vale menos que o 4.</p>
       <h3>Como jogar</h3><p>Toque numa carta para jogá-la. Os botões de pedido e resposta aparecem quando estiverem disponíveis.</p>
   </div>;
 }
@@ -63,6 +65,7 @@ const pages = [
     <p>Durante sua vez, você pode jogar uma carta ou escolher uma destas ações:</p>
     <ul className="rules-list">
       <li><b>Jogar carta:</b> vence a rodada quem apresentar a carta mais forte.</li>
+      <li><b>Queimar carta:</b> joga uma carta virada para baixo; ela vale 0, portanto perde para o 4.</li>
       <li><b>Ir ao baralho:</b> abandona a mão e entrega os pontos atuais à dupla adversária.</li>
       <li><b>Truco / Retruco / Vale quatro:</b> aumenta o valor da mão.</li>
       <li><b>Envido / Real Envido / Falta Envido:</b> disputa pontos pelas cartas.</li>
@@ -94,7 +97,7 @@ const pages = [
     <h3>Procurar o 4</h3>
     <p>No início da mão, quem tiver exatamente 2 cartas de valor 4 pode optar por procurar a terceira. Essa opção também tem prioridade sobre ENVIDO, TRUCO e FLOR. O baralho completo aparece aberto; 4s de adversários são embaralhados junto. O jogador tem 3 tentativas, cada carta revelada por 5 segundos. Se for 4, substitui a outra carta da mão e ganha 3 pontos; após 3 erros, o adversário ganha 1 ponto.</p>
     <h3>Como jogar</h3>
-    <p>Toque numa carta para jogá-la. Os botões de pedido e resposta aparecem quando estiverem disponíveis. Durante a partida, abra “Como jogar” para consultar estas regras.</p>
+    <p>Toque numa carta para jogá-la ou use “Queimar carta” para jogá-la virada para baixo. Os botões de pedido e resposta aparecem quando estiverem disponíveis. Durante a partida, abra “Como jogar” para consultar estas regras.</p>
     <div className="rules-tip"><b>Dica:</b> a dupla que chegar a 12 pontos primeiro vence a partida.</div>
   </section>,
 ];
