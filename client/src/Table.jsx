@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RulesContent } from './Rules.jsx';
-const LABEL = { truco: 'TRUCO!', retruco: 'RETRUCO!', vale4: 'VALE QUATRO!', envido: 'ENVIDO', real: 'REAL ENVIDO', falta: 'FALTA ENVIDO', flor: 'FLOR', family: 'FAMÍLIA REAL', four: 'PROCURAR O 4', resolveFlor: 'CONTINUAR', quero: 'QUERO!', nao: 'NÃO QUERO', fold: 'IR AO BARALHO' };
+import { useI18n } from './i18n.jsx';
+const LABEL = { truco: 'TRUCO!', retruco: 'RETRUCO!', vale4: 'VALE QUATRO!', envido: 'ENVIDO', real: 'REAL ENVIDO', falta: 'FALTA ENVIDO', flor: 'FLOR', family: 'FAMÍLIA REAL', four: 'PROCURAR O 4', resolveFlor: 'CONTINUAR', quero: 'QUERO!', nao: 'no', fold: 'fold' };
 const FACE = { 10: 'S', 11: 'C', 12: 'R' }; // sota, cavalo, rei
 
 const ASSET_SUIT = { paus: 'clubs', ouros: 'coins', copas: 'cups', espadas: 'swords' };
@@ -19,6 +20,7 @@ export function Card({ card, onClick, back, backSkin = 'stripes' }) {
 }
 
 export default function Table({ v, names, onAct, onExit, onAgain }) {
+  const { locale, t, randomT } = useI18n();
   const [help, setHelp] = useState(false);
   const [announcement, setAnnouncement] = useState(null);
   const me = v.seat, mine = me % 2, rel = (s) => (s - me + v.n) % v.n;
@@ -26,7 +28,14 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
   const can = (i) => v.legal.some((x) => x.t === 'play' && x.i === i);
   const buttons = v.legal.filter((x) => x.t !== 'play');
   const p = v.pending;
-  let status = v.turn === me ? 'Tua vez!' : `Vez de ${names[v.turn]}`;
+  const turnText = useMemo(() => randomT('turn'), [locale, v.turn, me, randomT]);
+  const winStatusText = useMemo(() => randomT('winStatus'), [locale, randomT]);
+  const loseStatusText = useMemo(() => randomT('loseStatus'), [locale, randomT]);
+  const victoryText = useMemo(() => randomT('victory'), [locale, randomT]);
+  const defeatText = useMemo(() => randomT('defeat'), [locale, randomT]);
+  const rematchText = useMemo(() => randomT('rematch'), [locale, randomT]);
+  const exitText = useMemo(() => randomT('exit'), [locale, randomT]);
+  let status = v.turn === me ? turnText : `Vez de ${names[v.turn]}`;
   if (p) {
     const kind = p.kind === 'truco' ? ['truco', 'retruco', 'vale quatro'][p.lvl - 1] : p.kind === 'flor' ? 'flor' : p.chain.at(-1);
     status = p.to % 2 === mine ? `${names[p.by]} pediu ${kind.toUpperCase()}!` : 'Aguardando resposta...';
@@ -38,10 +47,10 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
     return () => clearTimeout(timer);
   }, [v.special?.reveal?.until, v.special?.seat, me, onAct]);
   useEffect(() => {
-    const next = announcementFromLog(v.log);
+    const next = announcementFromLog(v.log, randomT);
     if (!next) return;
     setAnnouncement(next);
-  }, [v.logLength]);
+  }, [v.logLength, locale, randomT]);
   useEffect(() => {
     if (!announcement) return;
     const remaining = v.noticeUntil > Date.now() ? v.noticeUntil - Date.now() : 3000;
@@ -52,7 +61,7 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
   return (
     <div className="board" style={{ '--page-color': look.page, '--table-color': look.table, '--card-back-color': look.card || '#e63946' }}>
       <div className="top">
-        <button className="btn ghost sm" onClick={onExit}>Sair</button>
+        <button className="btn ghost sm" onClick={onExit}>{exitText}</button>
         <button className="btn ghost sm" onClick={() => setHelp(true)}>Como jogar</button>
       </div>
       <div className="table-layout">
@@ -75,9 +84,12 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
         </div>
           </div>
           <div className="row hand">{v.hand.map((c, i) => <Card key={i} card={c} onClick={can(i) && !announcement ? () => onAct({ t: 'play', i }) : undefined} />)}</div>
-          <div className="status">{v.winner !== null ? (v.winner === mine ? 'VOCÊS GANHARAM' : 'VOCÊS PERDERAM') : status}</div>
+          <div className="status">{v.winner !== null ? (v.winner === mine ? winStatusText : loseStatusText) : status}</div>
           <div className="actions">
-            {buttons.map((a) => <button key={a.t + a.k} className={'btn sm ' + (a.t === 'resp' && a.k === 'nao' || a.t === 'fold' ? 'alt' : '')} onClick={() => onAct(a)} disabled={!!announcement}>{LABEL[a.k] || LABEL[a.t]}</button>)}
+            {buttons.map((a) => {
+              const label = LABEL[a.k] || LABEL[a.t];
+              return <button key={a.t + a.k} className={'btn sm ' + (a.t === 'resp' && a.k === 'nao' || a.t === 'fold' ? 'alt' : '')} onClick={() => onAct(a)} disabled={!!announcement}>{label === 'no' || label === 'fold' ? t(label) : label}</button>;
+            })}
           </div>
         </div>
         <aside className="score-panel"><div className="team-score"><b>NÓS</b><Tally value={v.score[mine]} target={v.target} /></div><div className="score-divider"/><div className="team-score"><b>ELES</b><Tally value={v.score[1 - mine]} target={v.target} /></div><small>Valendo {[1, 2, 3, 4][v.truco]}</small></aside>
@@ -85,17 +97,17 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
       {v.special && <SpecialModal v={v} names={names} onAct={onAct} />}
       {announcement && <div className="announcement-layer" aria-live="polite" aria-atomic="true"><div key={v.logLength} className={`comic-announcement tone-${announcement.tone}`}><strong>{announcement.title}</strong><span>{announcement.detail}</span></div></div>}
       {help && <div className="modal-backdrop" onClick={() => setHelp(false)}><div className="modal help-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={() => setHelp(false)}>Fechar</button><RulesContent /><button className="btn" onClick={() => setHelp(false)}>Voltar à partida</button></div></div>}
-      {v.winner !== null && <div className="modal-backdrop"><div className="modal"><h2>{v.winner === mine ? 'Vitória' : 'Derrota'}</h2><p>Ganhadores: {names.filter((_, s) => s % 2 === v.winner).join(' e ') || `Equipe ${v.winner + 1}`}</p><p>Placar final — NÓS {v.score[mine]} a ELES {v.score[1 - mine]}</p><div className="modal-actions">{onAgain && <button className="btn" onClick={onAgain}>Revanche</button>}<button className="btn ghost" onClick={onExit}>Sair</button></div></div></div>}
+      {v.winner !== null && <div className="modal-backdrop"><div className="modal"><h2>{v.winner === mine ? victoryText : defeatText}</h2><p>Ganhadores: {names.filter((_, s) => s % 2 === v.winner).join(' e ') || `Equipe ${v.winner + 1}`}</p><p>Placar final — NÓS {v.score[mine]} a ELES {v.score[1 - mine]}</p><div className="modal-actions">{onAgain && <button className="btn" onClick={onAgain}>{rematchText}</button>}<button className="btn ghost" onClick={onExit}>{exitText}</button></div></div></div>}
     </div>
   );
 }
 
-function announcementFromLog(log) {
+function announcementFromLog(log, randomT) {
   const latest = log.at(-1) || '';
   const previous = log.at(-2) || '';
   if (latest.startsWith('Nova mão.')) {
     const result = scoreAnnouncement(previous);
-    return result || { title: 'NOVA MÃO!', detail: latest.replace(/^Nova mão\. /, ''), tone: 'info' };
+    return result || { title: randomT('newHand'), detail: latest.replace(/^Nova mão\. /, ''), tone: 'info' };
   }
   const result = scoreAnnouncement(latest);
   if (result) return result;
@@ -106,7 +118,7 @@ function announcementFromLog(log) {
     return { title: kind, detail: `${player} pediu ${kind.toLowerCase()}${points ? ` — a mão passa a valer ${points} pontos.` : '.'}`, tone: kind === 'FLOR' ? 'flower' : 'warn' };
   }
   if (latest.endsWith(': QUERO!')) return { title: 'QUERO!', detail: `${latest.slice(0, -8)} aceitou o desafio.`, tone: 'good' };
-  if (latest.endsWith(': NÃO QUERO')) return { title: 'NÃO QUERO!', detail: `${latest.slice(0, -12)} recusou o desafio e os pontos vão para quem chamou.`, tone: 'bad' };
+  if (latest.endsWith(': NÃO QUERO')) return { title: randomT('no'), detail: `${latest.slice(0, -12)} recusou o desafio e os pontos vão para quem chamou.`, tone: 'bad' };
   if (latest.includes('usou Família Real')) return { title: 'FAMÍLIA REAL!', detail: 'A mão antiga foi revelada e três novas cartas foram tiradas do baralho.', tone: 'flower' };
   if (latest.includes('abriu o baralho para procurar o 4')) return { title: 'PROCURAR O 4!', detail: `${latest.split(' ')[0]} está buscando um 4 no baralho.`, tone: 'warn' };
   if (latest.includes('tirou ') && latest.includes(' de ')) return { title: 'CARTA REVELADA!', detail: latest, tone: 'info' };
