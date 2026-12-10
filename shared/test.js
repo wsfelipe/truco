@@ -1,0 +1,168 @@
+import { newGame, act, legal } from './engine.js';
+import { decide } from './bot.js';
+
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const allCards = () => {
+  const cards = [];
+  for (const s of ['espadas', 'paus', 'copas', 'ouros']) {
+    for (const r of [1, 2, 3, 4, 5, 6, 7, 10, 11, 12]) cards.push({ r, s });
+  }
+  return cards;
+};
+const setStartingHands = (g, hands) => {
+  g.hands = hands.map((h) => h.map((c) => ({ ...c })));
+  g.orig = g.hands.map((h) => [...h]);
+  const used = new Set(g.hands.flat().map((c) => `${c.r}-${c.s}`));
+  g.deck = allCards().filter((c) => !used.has(`${c.r}-${c.s}`));
+  g.special = null;
+  g.specialUsed = [];
+  g.pending = null;
+  g.tricks = [];
+  g.table = [];
+};
+
+const family = newGame(2);
+const familyOld = [{ r: 10, s: 'espadas' }, { r: 11, s: 'paus' }, { r: 12, s: 'copas' }];
+setStartingHands(family, [familyOld, [{ r: 1, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 3, s: 'copas' }]]);
+family.deck = [{ r: 1, s: 'copas' }, { r: 2, s: 'copas' }, { r: 3, s: 'ouros' }];
+const familyNow = 100000;
+assert(legal(family, 0).some((x) => x.t === 'family'), 'Família Real deveria estar disponível');
+assert(act(family, 0, { t: 'family' }, familyNow) === null, 'Família Real deveria ser válida');
+assert(family.hands[0].length === 3 && family.hands[0].every((c) => c.r < 4), 'Família Real deveria trocar 3 cartas');
+assert(family.special.reveal.cards.every((c, i) => c.r === familyOld[i].r), 'Família Real deveria revelar a mão antiga');
+assert(act(family, 0, { t: 'specialClose' }, familyNow + 4999) === 'Jogada inválida', 'Revelação deveria durar 5 segundos');
+assert(act(family, 0, { t: 'specialClose' }, familyNow + 5000) === null, 'Revelação deveria terminar após 5 segundos');
+
+const fourWin = newGame(2);
+setStartingHands(fourWin, [
+  [{ r: 4, s: 'espadas' }, { r: 4, s: 'paus' }, { r: 5, s: 'copas' }],
+  [{ r: 4, s: 'ouros' }, { r: 2, s: 'espadas' }, { r: 3, s: 'paus' }],
+]);
+assert(legal(fourWin, 0).some((x) => x.t === 'four'), 'Procurar o 4 deveria estar disponível');
+act(fourWin, 0, { t: 'four' });
+assert(!fourWin.hands[1].some((c) => c.r === 4), 'O 4 do adversário deveria entrar no baralho');
+const fourIndex = fourWin.special.deck.findIndex((c) => c.r === 4);
+const fourNow = 200000;
+act(fourWin, 0, { t: 'fourDraw', i: fourIndex }, fourNow);
+assert(fourWin.special.reveal.success, 'A carta 4 deveria ser uma tentativa bem-sucedida');
+act(fourWin, 0, { t: 'specialClose' }, fourNow + 5000);
+assert(fourWin.score[0] === 3 && fourWin.hands[0].filter((c) => c.r === 4).length === 3, 'Encontrar o 4 deveria marcar 3 pontos e substituir a carta');
+
+const fourLose = newGame(2);
+setStartingHands(fourLose, [
+  [{ r: 4, s: 'espadas' }, { r: 4, s: 'paus' }, { r: 5, s: 'copas' }],
+  [{ r: 1, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 3, s: 'copas' }],
+]);
+fourLose.deck = [{ r: 1, s: 'copas' }, { r: 2, s: 'copas' }, { r: 3, s: 'ouros' }];
+act(fourLose, 0, { t: 'four' });
+for (let attempt = 0; attempt < 3; attempt++) {
+  const now = 300000 + attempt * 6000;
+  act(fourLose, 0, { t: 'fourDraw', i: 0 }, now);
+  act(fourLose, 0, { t: 'specialClose' }, now + 5000);
+}
+assert(fourLose.score[1] === 1 && fourLose.special === null, '3 erros deveriam dar 1 ponto ao adversário');
+
+const fourRestore = newGame(2);
+setStartingHands(fourRestore, [
+  [{ r: 4, s: 'espadas' }, { r: 4, s: 'paus' }, { r: 5, s: 'copas' }],
+  [{ r: 4, s: 'ouros' }, { r: 2, s: 'espadas' }, { r: 3, s: 'paus' }],
+]);
+fourRestore.deck = [{ r: 1, s: 'copas' }, { r: 2, s: 'copas' }, { r: 3, s: 'ouros' }];
+act(fourRestore, 0, { t: 'four' });
+const opponentFour = fourRestore.special.opponentFours[0].card;
+fourRestore.special.deck = [...fourRestore.special.deck.filter((c) => c !== opponentFour), opponentFour];
+fourRestore.deck = [...fourRestore.deck.filter((c) => c !== opponentFour), opponentFour];
+for (let attempt = 0; attempt < 3; attempt++) {
+  const now = 400000 + attempt * 6000;
+  act(fourRestore, 0, { t: 'fourDraw', i: 0 }, now);
+  act(fourRestore, 0, { t: 'specialClose' }, now + 5000);
+}
+assert(fourRestore.hands[1].some((c) => c === opponentFour), '4 não escolhido deveria voltar ao adversário');
+
+const envidoPriority = newGame(2);
+setStartingHands(envidoPriority, [
+  [{ r: 6, s: 'espadas' }, { r: 7, s: 'espadas' }, { r: 1, s: 'paus' }],
+  [{ r: 5, s: 'copas' }, { r: 6, s: 'copas' }, { r: 2, s: 'ouros' }],
+]);
+assert(act(envidoPriority, 0, { t: 'call', k: 'truco' }) === null, 'TRUCO deveria ser válido');
+assert(legal(envidoPriority, 1).some((x) => x.t === 'resp' && x.k === 'envido'), 'ENVIDO deveria ter prioridade sobre o TRUCO pendente');
+assert(act(envidoPriority, 1, { t: 'resp', k: 'envido' }) === null, 'ENVIDO deveria poder responder ao TRUCO');
+assert(envidoPriority.pending.kind === 'envido', 'O ENVIDO deveria ficar ativo antes do TRUCO');
+assert(act(envidoPriority, 0, { t: 'resp', k: 'quero' }) === null, 'O ENVIDO deveria poder ser aceito');
+assert(envidoPriority.pending.kind === 'truco', 'O TRUCO deveria voltar após o ENVIDO');
+assert(envidoPriority.pending.to === 1, 'O TRUCO deveria voltar para o adversário responder');
+
+const royal = [{ r: 10, s: 'espadas' }, { r: 11, s: 'paus' }, { r: 12, s: 'copas' }];
+const familyPriority = (kind) => {
+  const g = newGame(2);
+  setStartingHands(g, [kind === 'flor'
+    ? [{ r: 1, s: 'espadas' }, { r: 2, s: 'espadas' }, { r: 3, s: 'espadas' }]
+    : [{ r: 1, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 3, s: 'copas' }],
+  royal]);
+  g.deck = [{ r: 1, s: 'copas' }, { r: 2, s: 'copas' }, { r: 3, s: 'ouros' }];
+  act(g, 0, { t: 'call', k: kind === 'flor' ? 'flor' : kind });
+  assert(legal(g, 1).some((x) => x.t === 'family'), `Família Real deveria ter prioridade sobre ${kind.toUpperCase()}`);
+  act(g, 1, { t: 'family' }, 500000);
+  assert(g.pending === null, 'O pedido deveria ficar suspenso durante Família Real');
+  act(g, 1, { t: 'specialClose' }, 505000);
+  assert(g.pending?.kind === kind, `O pedido ${kind.toUpperCase()} deveria voltar após Família Real`);
+};
+
+familyPriority('envido');
+familyPriority('truco');
+familyPriority('flor');
+
+const fourPriority = (kind) => {
+  const g = newGame(2);
+  setStartingHands(g, [kind === 'flor'
+    ? [{ r: 1, s: 'espadas' }, { r: 2, s: 'espadas' }, { r: 3, s: 'espadas' }]
+    : [{ r: 1, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 3, s: 'copas' }],
+  [{ r: 4, s: 'espadas' }, { r: 4, s: 'paus' }, { r: 5, s: 'copas' }]]);
+  g.deck = [{ r: 4, s: 'ouros' }, { r: 1, s: 'copas' }, { r: 2, s: 'copas' }];
+  act(g, 0, { t: 'call', k: kind === 'flor' ? 'flor' : kind });
+  assert(legal(g, 1).some((x) => x.t === 'four'), `Procurar o 4 deveria ter prioridade sobre ${kind.toUpperCase()}`);
+  act(g, 1, { t: 'four' });
+  const fourIndex = g.special.deck.findIndex((c) => c.r === 4);
+  act(g, 1, { t: 'fourDraw', i: fourIndex }, 600000);
+  act(g, 1, { t: 'specialClose' }, 605000);
+  assert(g.pending?.kind === kind, `O pedido ${kind.toUpperCase()} deveria voltar após Procurar o 4`);
+};
+
+fourPriority('envido');
+fourPriority('truco');
+fourPriority('flor');
+
+const optionalFlor = newGame(2);
+setStartingHands(optionalFlor, [
+  [{ r: 1, s: 'espadas' }, { r: 2, s: 'espadas' }, { r: 3, s: 'espadas' }],
+  [{ r: 1, s: 'paus' }, { r: 2, s: 'copas' }, { r: 3, s: 'ouros' }],
+]);
+act(optionalFlor, 0, { t: 'call', k: 'flor' });
+assert(optionalFlor.pending?.kind === 'flor', 'FLOR deveria aguardar a escolha do usuário');
+assert(legal(optionalFlor, 0).some((x) => x.t === 'resolveFlor'), 'O usuário deveria poder continuar sem usar especial');
+act(optionalFlor, 0, { t: 'resolveFlor' });
+assert(optionalFlor.score[0] === 3 && optionalFlor.florDone, 'FLOR deveria ser resolvido quando o usuário continuar');
+
+const envidoAfterPlay = newGame(2);
+setStartingHands(envidoAfterPlay, [
+  [{ r: 6, s: 'espadas' }, { r: 7, s: 'espadas' }, { r: 1, s: 'paus' }],
+  [{ r: 5, s: 'copas' }, { r: 6, s: 'copas' }, { r: 2, s: 'ouros' }],
+]);
+act(envidoAfterPlay, 0, { t: 'play', i: 0 });
+act(envidoAfterPlay, 1, { t: 'play', i: 0 });
+act(envidoAfterPlay, 0, { t: 'call', k: 'truco' });
+assert(!legal(envidoAfterPlay, 1).some((x) => x.t === 'resp' && x.k === 'envido'), 'ENVIDO não deveria estar disponível após a primeira rodada');
+
+for (const n of [2, 4]) for (let k = 0; k < 300; k++) {
+  const g = newGame(n, 12); let steps = 0;
+  while (g.winner === null) {
+    if (++steps > 5000) throw new Error('loop');
+    const now = g.special?.reveal ? g.special.reveal.until : Date.now();
+    const seats = [...Array(n).keys()].filter((s) => legal(g, s, now).length);
+    if (!seats.length) throw new Error('travado');
+    const s = seats[(Math.random() * seats.length) | 0];
+    const a = Math.random() < 0.5 ? decide(g, s) : (() => { const l = legal(g, s, now).filter(x => x.t !== 'fold'); return l[(Math.random() * l.length) | 0]; })();
+    const e = act(g, s, a, now); if (e) throw new Error(e + JSON.stringify(a));
+  }
+}
+console.log('ok: 600 partidas simuladas sem erro');
