@@ -4,6 +4,7 @@ export const TRUCO = ['truco', 'retruco', 'vale4'];
 export const PTS = [1, 2, 3, 4];
 const REVEAL_MS = 5000;
 const NOTICE_MS = 3000;
+const CARD_DELAY_MS = 4000;
 const ENVO = { envido: 1, real: 2, falta: 3 }, ENVPTS = { envido: 2, real: 3 };
 const team = (s) => s % 2;
 const nm = (g, s) => g.names?.[s] || 'J' + (s + 1);
@@ -38,10 +39,11 @@ export function envidoScore(h) {
 const envPts = (ch) => ch.reduce((a, k) => a + (ENVPTS[k] || 0), 0);
 
 export function newGame(n = 2, target = 12, names) {
-  return deal({ n, target, names, score: [0, 0], mano: n - 1, log: [], winner: null, shown: [] });
+  return deal({ n, target, names, score: [0, 0], mano: n - 1, log: [], winner: null, shown: [], handId: 0 });
 }
 
 function deal(g) {
+  g.handId++;
   g.mano = (g.mano + 1) % g.n;
   const d = [];
   for (const s of SUITS) for (const r of [1, 2, 3, 4, 5, 6, 7, 10, 11, 12]) d.push({ r, s });
@@ -135,11 +137,13 @@ function closeSpecial(g, seat, now) {
   return null;
 }
 
-function endHand(g, t, p, why) {
+function endHand(g, t, p, why, lastHandCards = []) {
   g.pending = null;
   addPts(g, t, p, why);
   g.table = [];
   g.shown = [];
+  g.lastHandCards = lastHandCards;
+  g.lastHandUntil = lastHandCards.length ? g.cardUntil + NOTICE_MS : 0;
   g.hands = g.hands.map(() => []);
   if (g.winner === null) deal(g);
 }
@@ -157,11 +161,16 @@ function handWinner(g) {
   return null;
 }
 
-function play(g, seat, i, faceDown = false) {
+function play(g, seat, i, faceDown = false, now = Date.now()) {
+  if (g.lastHandUntil && now >= g.lastHandUntil) {
+    g.lastHandCards = [];
+    g.lastHandUntil = 0;
+  }
+  g.cardUntil = now + CARD_DELAY_MS;
   const [card] = g.hands[seat].splice(i, 1);
   const playedCard = faceDown ? { ...card, faceDown: true } : card;
-  g.table.push({ seat, card: playedCard, faceDown, angle: Math.random() * 30 - 15, x: Math.random() * 34 - 17, y: Math.random() * 26 - 13 });
-  g.log.push(faceDown ? `${nm(g, seat)} queimou uma carta` : `${nm(g, seat)} jogou ${card.r} de ${card.s}`);
+  g.table.push({ seat, card: playedCard, faceDown, angle: Math.random() * 20 - 10 });
+  if (!faceDown) g.log.push(`${nm(g, seat)} jogou uma carta`);
   if (g.table.length < g.n) { g.turn = (seat + 1) % g.n; return; }
   const top = Math.max(...g.table.map((x) => power(x.card)));
   const best = g.table.filter((x) => power(x.card) === top);
@@ -169,10 +178,16 @@ function play(g, seat, i, faceDown = false) {
   const w = teams.size > 1 ? -1 : [...teams][0];
   g.tricks.push(w);
   g.shown.push(...g.table);
+  const firstShownSeat = g.shown[0].seat;
+  const handFinished = handWinner(g);
+  let lastHandCards = [];
+  if (handFinished !== null) {
+    lastHandCards = [...g.table];
+    g.shown = [];
+  }
   g.table = [];
-  g.turn = w < 0 ? g.shown[0].seat : best[0].seat;
-  const hw = handWinner(g);
-  if (hw !== null) endHand(g, hw, PTS[g.truco], 'Mão encerrada');
+  g.turn = w < 0 ? firstShownSeat : best[0].seat;
+  if (handFinished !== null) endHand(g, handFinished, PTS[g.truco], 'Mão encerrada', lastHandCards);
 }
 
 function flor(g, t) {
@@ -263,8 +278,8 @@ export function legal(g, seat, now = Date.now()) {
 
 export function act(g, seat, a, now = Date.now()) {
   if (!legal(g, seat, now).some((x) => x.t === a.t && x.k === a.k && x.i === a.i)) return 'Jogada inválida';
-  if (a.t === 'play') play(g, seat, a.i);
-  else if (a.t === 'burn') play(g, seat, a.i, true);
+  if (a.t === 'play') play(g, seat, a.i, false, now);
+  else if (a.t === 'burn') play(g, seat, a.i, true, now);
   else if (a.t === 'family') startFamily(g, seat, now);
   else if (a.t === 'four') startFour(g, seat);
   else if (a.t === 'fourDraw') drawFour(g, seat, a.i, now);
@@ -276,14 +291,14 @@ export function act(g, seat, a, now = Date.now()) {
   return null;
 }
 
-// Visão segura de um jogador (esconde as cartas dos outros).
-const publicPlay = ({ seat, card, faceDown, angle, x, y }) =>
-  faceDown ? { seat, faceDown: true, angle, x, y } : { seat, card, angle, x, y };
+// Cartas jogadas são públicas; somente cartas queimadas permanecem ocultas.
+const publicPlay = ({ seat, card, faceDown, angle }) =>
+  faceDown ? { seat, faceDown: true, angle } : { seat, card, angle };
 
-export const view = (g, seat) => ({
-  n: g.n, target: g.target, score: g.score, mano: g.mano, turn: g.turn, pending: g.pending,
-  truco: g.truco, tricks: g.tricks, winner: g.winner, log: g.log.slice(-8), logLength: g.log.length, noticeUntil: g.noticeUntil, seat,
-  table: [...g.shown, ...g.table].map(publicPlay), hand: g.hands[seat], counts: g.hands.map((h) => h.length),
+export const view = (g, seat, now = Date.now()) => ({
+  n: g.n, target: g.target, score: g.score, mano: g.mano, handId: g.handId, turn: g.turn, pending: g.pending,
+  truco: g.truco, tricks: g.tricks, winner: g.winner, log: g.log.slice(-8), logLength: g.log.length, noticeUntil: g.noticeUntil, cardUntil: g.cardUntil, seat,
+  table: [...g.shown, ...g.table, ...(g.lastHandUntil > now ? g.lastHandCards : [])].map(publicPlay), hand: g.hands[seat], counts: g.hands.map((h) => h.length),
   special: g.special && {
     kind: g.special.kind,
     seat: g.special.seat,

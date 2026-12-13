@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { RulesContent } from './Rules.jsx';
 import { useI18n } from './i18n.jsx';
+const Table3D = lazy(() => import('./Table3D.jsx'));
 const LABEL = { truco: 'TRUCO!', retruco: 'RETRUCO!', vale4: 'VALE QUATRO!', envido: 'ENVIDO', real: 'REAL ENVIDO', falta: 'FALTA ENVIDO', flor: 'FLOR', family: 'FAMÍLIA REAL', four: 'PROCURAR O 4', resolveFlor: 'CONTINUAR', quero: 'QUERO!', nao: 'no', fold: 'fold' };
 const FACE = { 10: 'S', 11: 'C', 12: 'R' }; // sota, cavalo, rei
 
@@ -24,8 +25,10 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
   const [help, setHelp] = useState(false);
   const [announcement, setAnnouncement] = useState(null);
   const [burnMode, setBurnMode] = useState(false);
+  const [isDealing, setIsDealing] = useState(false);
+  const handState = useRef({ handId: v.handId, logLength: v.logLength });
+  const dealTimer = useRef(null);
   const me = v.seat, mine = me % 2, rel = (s) => (s - me + v.n) % v.n;
-  const pos = (s) => (v.n === 2 ? ['b', 't'][rel(s)] : ['b', 'l', 't', 'r'][rel(s)]);
   const can = (i) => v.legal.some((x) => x.t === (burnMode ? 'burn' : 'play') && x.i === i);
   const canBurn = v.legal.some((x) => x.t === 'burn');
   const buttons = v.legal.filter((x) => x.t !== 'play' && x.t !== 'burn');
@@ -37,7 +40,17 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
   const defeatText = useMemo(() => randomT('defeat'), [locale, randomT]);
   const rematchText = useMemo(() => randomT('rematch'), [locale, randomT]);
   const exitText = useMemo(() => randomT('exit'), [locale, randomT]);
-  let status = v.turn === me ? turnText : `Vez de ${names[v.turn]}`;
+  useEffect(() => {
+    const previous = handState.current;
+    const newHand = v.handId !== previous.handId || v.logLength < previous.logLength;
+    handState.current = { handId: v.handId, logLength: v.logLength };
+    if (!newHand) return;
+    setIsDealing(true);
+    clearTimeout(dealTimer.current);
+    dealTimer.current = setTimeout(() => setIsDealing(false), 2200);
+  }, [v.handId, v.logLength]);
+  useEffect(() => () => clearTimeout(dealTimer.current), []);
+  let status = isDealing ? 'Embaralhando e distribuindo...' : v.turn === me ? turnText : `Vez de ${names[v.turn]}`;
   if (p) {
     const kind = p.kind === 'truco' ? ['truco', 'retruco', 'vale quatro'][p.lvl - 1] : p.kind === 'flor' ? 'flor' : p.chain.at(-1);
     status = p.to % 2 === mine ? `${names[p.by]} pediu ${kind.toUpperCase()}!` : 'Aguardando resposta...';
@@ -50,8 +63,15 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
   }, [v.special?.reveal?.until, v.special?.seat, me, onAct]);
   useEffect(() => {
     const next = announcementFromLog(v.log, randomT);
+    setAnnouncement(null);
     if (!next) return;
-    setAnnouncement(next);
+    const delay = Math.max(0, (v.cardUntil || 0) - Date.now());
+    if (delay === 0) {
+      setAnnouncement(next);
+      return;
+    }
+    const timer = setTimeout(() => setAnnouncement(next), delay);
+    return () => clearTimeout(timer);
   }, [v.logLength, locale, randomT]);
   useEffect(() => {
     setBurnMode(false);
@@ -62,9 +82,9 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
     const timer = setTimeout(() => setAnnouncement(null), remaining);
     return () => clearTimeout(timer);
   }, [announcement, v.noticeUntil]);
-  let look = { page: '#ffd23f', table: '#2a9d5c', card: '#e63946', cardSkin: 'stripes' }; try { look = { ...look, ...JSON.parse(localStorage.getItem('truco-look')) }; } catch {}
+  let look = { table: '#2a9d5c', card: '#e63946', cardSkin: 'stripes' }; try { look = { ...look, ...JSON.parse(localStorage.getItem('truco-look')) }; } catch {}
   return (
-    <div className="board" style={{ '--page-color': look.page, '--table-color': look.table, '--card-back-color': look.card || '#e63946' }}>
+    <div className="board" style={{ '--table-color': look.table, '--card-back-color': look.card || '#e63946' }}>
       <div className="top">
         <button className="btn ghost sm" onClick={onExit}>{exitText}</button>
         <button className="btn ghost sm" onClick={() => setHelp(true)}>Como jogar</button>
@@ -72,29 +92,28 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
       <div className="table-layout">
         <div className="log"><b>Histórico da partida</b>{v.log.slice().reverse().map((l, i) => <div key={i}>{l}</div>)}</div>
         <div className="game-main">
-          <div className="opponent-hands">
-            {v.counts.map((c, s) => s !== me && (
-              <div key={s} className={'opponent-hand' + (v.turn === s ? ' turn' : '')}>
-                <div className="name">{names[s]}{s === v.mano ? ' (começa)' : ''}</div>
-                <div className="row">{Array.from({ length: c }, (_, i) => <Card key={i} back backSkin={look.cardSkin || 'stripes'} />)}</div>
-              </div>
-            ))}
-          </div>
           <div className="seats">
-        {v.counts.map((c, s) => s !== me && (
-          <div key={s} className={'seat ' + pos(s) + (v.turn === s ? ' turn' : '')}><div className="name">{names[s]}</div></div>
-        ))}
-        <div className="center">
-          {v.table.map(({ seat, card, faceDown, angle, x, y }, i) => <div key={`${seat}-${i}`} className="played" style={{ left: `calc(50% + ${x}px)`, top: `calc(50% + ${y}px)`, transform: `translate(-50%, -50%) rotate(${angle}deg)`, zIndex: i + 1 }}><Card card={card} back={faceDown} backSkin={look.cardSkin || 'stripes'} /></div>)}
-        </div>
+            <Suspense fallback={<div className="table-loading">Preparando mesa 3D...</div>}>
+              <Table3D
+                v={v}
+                names={names}
+                tableColor={look.table || '#2a9d5c'}
+                canPlay={(index) => can(index) && !announcement && !isDealing}
+                onPlay={(index) => {
+                  onAct({ t: burnMode ? 'burn' : 'play', i: index });
+                  setBurnMode(false);
+                }}
+                backSkin={look.cardSkin || 'stripes'}
+                backColor={look.card || '#e63946'}
+              />
+            </Suspense>
           </div>
-          <div className="row hand">{v.hand.map((c, i) => <Card key={i} card={c} onClick={can(i) && !announcement ? () => { onAct({ t: burnMode ? 'burn' : 'play', i }); setBurnMode(false); } : undefined} />)}</div>
           <div className="status">{v.winner !== null ? (v.winner === mine ? winStatusText : loseStatusText) : status}</div>
           <div className="actions">
-            {canBurn && <button className={'btn sm ' + (burnMode ? 'alt' : 'ghost')} onClick={() => setBurnMode((current) => !current)} disabled={!!announcement}>{burnMode ? 'CANCELAR QUEIMA' : 'QUEIMAR CARTA'}</button>}
+            {canBurn && <button className={'btn sm ' + (burnMode ? 'alt' : 'ghost')} onClick={() => setBurnMode((current) => !current)} disabled={!!announcement || isDealing}>{burnMode ? 'CANCELAR QUEIMA' : 'QUEIMAR CARTA'}</button>}
             {buttons.map((a) => {
               const label = LABEL[a.k] || LABEL[a.t];
-              return <button key={a.t + a.k} className={'btn sm ' + (a.t === 'resp' && a.k === 'nao' || a.t === 'fold' ? 'alt' : '')} onClick={() => onAct(a)} disabled={!!announcement}>{label === 'no' || label === 'fold' ? t(label) : label}</button>;
+              return <button key={a.t + a.k} className={'btn sm ' + (a.t === 'resp' && a.k === 'nao' || a.t === 'fold' ? 'alt' : '')} onClick={() => onAct(a)} disabled={!!announcement || isDealing}>{label === 'no' || label === 'fold' ? t(label) : label}</button>;
             })}
           </div>
         </div>
@@ -103,7 +122,7 @@ export default function Table({ v, names, onAct, onExit, onAgain }) {
       {v.special && <SpecialModal v={v} names={names} onAct={onAct} />}
       {announcement && <div className="announcement-layer" aria-live="polite" aria-atomic="true"><div key={v.logLength} className={`comic-announcement tone-${announcement.tone}`}><strong>{announcement.title}</strong><span>{announcement.detail}</span></div></div>}
       {help && <div className="modal-backdrop" onClick={() => setHelp(false)}><div className="modal help-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={() => setHelp(false)}>Fechar</button><RulesContent /><button className="btn" onClick={() => setHelp(false)}>Voltar à partida</button></div></div>}
-      {v.winner !== null && <div className="modal-backdrop"><div className="modal"><h2>{v.winner === mine ? victoryText : defeatText}</h2><p>Ganhadores: {names.filter((_, s) => s % 2 === v.winner).join(' e ') || `Equipe ${v.winner + 1}`}</p><p>Placar final — NÓS {v.score[mine]} a ELES {v.score[1 - mine]}</p><div className="modal-actions">{onAgain && <button className="btn" onClick={onAgain}>{rematchText}</button>}<button className="btn ghost" onClick={onExit}>{exitText}</button></div></div></div>}
+      {v.winner !== null && (v.cardUntil || 0) <= Date.now() && !announcement && <div className="modal-backdrop"><div className="modal"><h2>{v.winner === mine ? victoryText : defeatText}</h2><p>Ganhadores: {names.filter((_, s) => s % 2 === v.winner).join(' e ') || `Equipe ${v.winner + 1}`}</p><p>Placar final - NÓS {v.score[mine]} a ELES {v.score[1 - mine]}</p><div className="modal-actions">{onAgain && <button className="btn" onClick={onAgain}>{rematchText}</button>}<button className="btn ghost" onClick={onExit}>{exitText}</button></div></div></div>}
     </div>
   );
 }
@@ -121,7 +140,7 @@ function announcementFromLog(log, randomT) {
   if (call) {
     const [, player, kind] = call;
     const points = kind === 'TRUCO' ? '2' : kind === 'RETRUCO' ? '3' : kind === 'VALE QUATRO' ? '4' : kind === 'FLOR' ? '3' : null;
-    return { title: kind, detail: `${player} pediu ${kind.toLowerCase()}${points ? ` — a mão passa a valer ${points} pontos.` : '.'}`, tone: kind === 'FLOR' ? 'flower' : 'warn' };
+    return { title: kind, detail: `${player} pediu ${kind.toLowerCase()}${points ? ` - a mão passa a valer ${points} pontos.` : '.'}`, tone: kind === 'FLOR' ? 'flower' : 'warn' };
   }
   if (latest.endsWith(': QUERO!')) return { title: 'QUERO!', detail: `${latest.slice(0, -8)} aceitou o desafio.`, tone: 'good' };
   if (latest.endsWith(': NÃO QUERO')) return { title: randomT('no'), detail: `${latest.slice(0, -12)} recusou o desafio e os pontos vão para quem chamou.`, tone: 'bad' };
@@ -129,7 +148,7 @@ function announcementFromLog(log, randomT) {
   if (latest.includes('abriu o baralho para procurar o 4')) return { title: 'PROCURAR O 4!', detail: `${latest.split(' ')[0]} está buscando um 4 no baralho.`, tone: 'warn' };
   if (latest.includes('tirou ') && latest.includes(' de ')) return { title: 'CARTA REVELADA!', detail: latest, tone: 'info' };
   if (latest.includes('foi ao baralho')) return { title: 'BARALHO!', detail: `${latest.replace(' foi ao baralho', '')} desistiu desta mão.`, tone: 'bad' };
-  if (latest.endsWith(' queimou uma carta')) return { title: 'CARTA QUEIMADA!', detail: `${latest.replace(' queimou uma carta', '')} jogou uma carta virada para baixo.`, tone: 'bad' };
+  if (latest.endsWith(' queimou uma carta')) return null;
   return null;
 }
 

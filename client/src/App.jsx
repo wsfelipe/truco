@@ -159,11 +159,7 @@ function AppContent() {
   const { locale, setLocale, t } = useI18n();
   const linkedRoom = new URLSearchParams(location.search).get('sala');
   const [mode, setMode] = useState(() => linkedRoom ? 'on2' : 'menu');
-  const [look, setLook] = useState(() => { try { return { page: '#ffd23f', table: '#2a9d5c', card: '#e63946', cardSkin: 'stripes', ...JSON.parse(localStorage.getItem('truco-look')) }; } catch { return { page: '#ffd23f', table: '#2a9d5c', card: '#e63946', cardSkin: 'stripes' }; } });
-  useEffect(() => {
-    document.body.style.setProperty('--page-color', look.page);
-    document.body.style.backgroundColor = look.page;
-  }, [look.page]);
+  const [look, setLook] = useState(() => { try { return { table: '#2a9d5c', card: '#e63946', cardSkin: 'stripes', ...JSON.parse(localStorage.getItem('truco-look')) }; } catch { return { table: '#2a9d5c', card: '#e63946', cardSkin: 'stripes' }; } });
   const exit = () => setMode('menu');
   const saveLook = (next) => { setLook(next); localStorage.setItem('truco-look', JSON.stringify(next)); };
   let screen;
@@ -176,7 +172,6 @@ function AppContent() {
       <h1>{t('preferences')}</h1>
       <section className="customize">
         <b>{t('customize')}</b>
-        <label>Fundo <input type="color" value={look.page} onChange={(e) => saveLook({ ...look, page: e.target.value })} /></label>
         <label>Mesa <input type="color" value={look.table} onChange={(e) => saveLook({ ...look, table: e.target.value })} /></label>
         <label>Cartas <input type="color" value={look.card || '#e63946'} onChange={(e) => saveLook({ ...look, card: e.target.value })} /></label>
         <label className="card-skin-select">Skin do verso <SelectControl value={look.cardSkin || 'stripes'} onChange={(cardSkin) => saveLook({ ...look, cardSkin })} options={[
@@ -199,7 +194,7 @@ function AppContent() {
   );
   else {
     screen = (
-      <div className="panel menu-panel" style={{ '--page-color': look.page }}>
+      <div className="panel menu-panel">
         <button className="home-logo" type="button" onClick={exit} aria-label="Voltar ao início">
           <img src="/icons/favicon-truco-antigo.png" alt="" />
         </button>

@@ -27,6 +27,26 @@ const setStartingHands = (g, hands) => {
   g.envidoOpen = !g.orig.some(isFlor);
 };
 
+const cardDelay = newGame(2);
+const firstHandId = cardDelay.handId;
+setStartingHands(cardDelay, [
+  [{ r: 3, s: 'espadas' }, { r: 3, s: 'paus' }, { r: 3, s: 'copas' }],
+  [{ r: 2, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 2, s: 'copas' }],
+]);
+assert(act(cardDelay, 0, { t: 'play', i: 0 }, 100000) === null, 'A primeira carta deveria ser jogada');
+assert(cardDelay.cardUntil === 104000, 'A carta deveria iniciar um intervalo de 4 segundos');
+assert(act(cardDelay, 1, { t: 'play', i: 0 }, 104000) === null, 'A segunda carta deveria poder ser jogada após 4 segundos');
+assert(act(cardDelay, 0, { t: 'play', i: 0 }, 108000) === null, 'A terceira carta deveria poder ser jogada após 4 segundos');
+assert(act(cardDelay, 1, { t: 'play', i: 0 }, 112000) === null, 'A quarta carta deveria poder ser jogada após 4 segundos');
+assert(cardDelay.handId === firstHandId + 1, 'Uma nova mão deveria receber um identificador atualizado');
+const redealtCards = [...cardDelay.deck, ...cardDelay.hands.flat()].map((card) => `${card.r}-${card.s}`);
+assert(redealtCards.length === 40 && new Set(redealtCards).size === 40, 'Todas as cartas da mão anterior deveriam voltar ao baralho antes da nova distribuição');
+assert(view(cardDelay, 0, 115999).table.length === 2, 'As cartas da última rodada vencedora deveriam continuar visíveis por 4 segundos');
+assert(view(cardDelay, 0, 116000).table.length === 2, 'As cartas vencedoras deveriam continuar visíveis enquanto o aviso aparece');
+assert(act(cardDelay, cardDelay.turn, { t: 'play', i: 0 }, 116000) === null, 'A próxima mão deveria poder começar antes do aviso');
+assert(view(cardDelay, 0, 116000).table.length === 3, 'A próxima jogada deveria ocorrer sem esperar pelo intervalo do aviso');
+assert(view(cardDelay, 0, 119000).table.length === 1, 'As cartas da mão anterior deveriam sair após o aviso');
+
 const family = newGame(2);
 const familyOld = [{ r: 10, s: 'espadas' }, { r: 11, s: 'paus' }, { r: 12, s: 'copas' }];
 setStartingHands(family, [familyOld, [{ r: 1, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 3, s: 'copas' }]]);
@@ -167,11 +187,27 @@ setStartingHands(burned, [
 assert(legal(burned, 0).some((x) => x.t === 'burn' && x.i === 0), 'Queimar carta deveria estar disponível na vez do jogador');
 assert(act(burned, 0, { t: 'burn', i: 0 }) === null, 'Queimar carta deveria ser uma jogada válida');
 assert(burned.table[0].faceDown && burned.table[0].card.faceDown, 'A carta queimada deveria ficar virada para baixo');
+assert(!burned.log.some((line) => line.includes('queimou uma carta')), 'Queimar carta não deveria aparecer no histórico');
 assert(act(burned, 1, { t: 'play', i: 0 }) === null, 'O 4 deveria poder responder à carta queimada');
 assert(burned.tricks[0] === 1, 'O 4 deveria vencer uma carta queimada');
 assert(burned.shown[0].faceDown && burned.shown[1].card.r === 4, 'A rodada deveria guardar a carta queimada e o 4');
 const burnedViews = [0, 1].map((seat) => view(burned, seat).table);
 assert(burnedViews.every((table) => table[0].faceDown && table[0].card === undefined), 'A identidade da carta queimada não deveria ser enviada aos jogadores');
+
+const revealedPile = newGame(2);
+setStartingHands(revealedPile, [
+  [{ r: 3, s: 'espadas' }, { r: 2, s: 'paus' }, { r: 1, s: 'copas' }],
+  [{ r: 7, s: 'espadas' }, { r: 5, s: 'paus' }, { r: 6, s: 'copas' }],
+]);
+assert(act(revealedPile, 0, { t: 'play', i: 0 }) === null, 'O jogador deveria poder jogar uma carta normal');
+assert(act(revealedPile, 1, { t: 'play', i: 0 }) === null, 'O adversário deveria poder jogar uma carta normal');
+assert(revealedPile.shown.length === 2, 'Todas as cartas jogadas deveriam formar a pilha da rodada');
+assert(revealedPile.shown.every((play) => Math.abs(play.angle) <= 10 && !('x' in play) && !('y' in play)), 'As jogadas deveriam variar somente a rotação, em até 10 graus');
+const revealedViews = [0, 1].map((seat) => view(revealedPile, seat).table);
+assert(revealedViews[0][0].card.r === 3 && revealedViews[0][1].card.r === 7, 'A pilha deveria revelar as cartas jogadas pelos dois jogadores');
+assert(revealedViews[1][0].card.r === 3 && revealedViews[1][1].card.r === 7, 'Os dois jogadores deveriam ver a pilha completa');
+assert(revealedViews.every((table) => table.every((play) => !('x' in play) && !('y' in play))), 'A visão da mesa não deveria incluir desvios aleatórios de posição');
+assert(revealedPile.log.every((line) => !line.includes('espadas') && !line.includes('paus') && !line.includes('copas') && !line.includes('ouros')), 'O histórico não deveria revelar o naipe da carta jogada');
 
 for (const n of [2, 4]) for (let k = 0; k < 300; k++) {
   const g = newGame(n, 12); let steps = 0;
